@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#150A28">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Musikquiz">
+<title>Musikquiz — Världens bästa spellista</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23150A28'/%3E%3Ctext x='32' y='45' font-size='36' text-anchor='middle' fill='%23FF3E9A'%3E%E2%99%AA%3C/text%3E%3C/svg%3E">
+
+<!--
+================================================================
+  MUSIKQUIZ — "Världens bästa spellista 🤪✨"
+  v0.2 — 2026-07-24
+  Fristående single-file HTML. Ingen server, ingen inloggning,
+  inget bygglsteg. Ladda upp som index.html på GitHub Pages.
+
+  ARBETSPLAN & KONTRAKT
+  ---------------------
+  Låst sedan v0.1:
+   1. Varje uppdatering = ny fil "Musikquiz v0.X.html". Inga filer raderas.
+   2. Versionsnummer överst i minsta möjliga font + stämpel i sidfoten
+      (för att kunna se vilken version som ligger cachad).
+   3. Signaturmekanik: omslaget avslöjas ruta för ruta (4x4).
+      Poäng = 100 - 5 per vänd ruta, lägst 20.
+   4. Fyra frågetyper: låt-från-omslag, artist-från-titel,
+      artist-från-omslag, titel-från-artist.
+
+  Nytt i v0.2:
+   5. LJUD. Låten spelas medan rutorna vänds.
+      Ljudkälla: iTunes Search API (JSONP, ingen nyckel, ingen inloggning)
+      -> previewUrl = 30 s m4a -> vanligt <audio>-element.
+      Spotifys preview-URL:er är avstängda för nya appar sedan 2024-11-27
+      och deras embed-spelare visar dessutom titel + omslag = facit.
+      OBS: JSONP kräver riktig domän. Kör via GitHub Pages, inte file://.
+   6. 1-4 SPELARE med buzzer. Först på knappen får svara, musiken pausas.
+      Fel svar = utlåst ur frågan, musiken rullar vidare för de andra.
+   7. Bordsläge: vänder spelare 1-2 upp och ner när mobilen ligger
+      mellan spelarna på bordet.
+   8. Preview-URL:er cachas i localStorage så laddningen går fort
+      andra gången.
+
+  Roadmap (ej byggt):
+   9. Svårighetsgrad: distraktorer från samma artist/genre.
+  10. Egen spellista via PKCE-OAuth mot Spotify.
+  11. Ljudklipp som startar på slumpad position i previewen.
+
+  Fotnot om villkor: Apples villkor för iTunes Search API säger att
+  ljudklippen ska användas för att marknadsföra butiksinnehåll, inte
+  som ren underhållning. Därför ligger en köp-/lyssna-länk till
+  Apple Music och Spotify på varje facit. För privat familjebruk är
+  det rimligt, men bygg inte en publik produkt på det här.
+================================================================
+-->
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bungee&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@700&display=swap');
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;min-height:100%;}
+body{
+  --ink:#150A28; --ink2:#241040; --ink3:#33165a;
+  --pink:#FF3E9A; --cyan:#3FE0E0; --sun:#FFD84D; --violet:#A78BFA;
+  --paper:#FFEFF9;
+  padding:14px 14px calc(28px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(120% 70% at 12% -8%, rgba(255,62,154,.42), transparent 60%),
+    radial-gradient(100% 60% at 92% 4%, rgba(63,224,224,.30), transparent 58%),
+    radial-gradient(90% 60% at 50% 108%, rgba(255,216,77,.18), transparent 60%),
+    var(--ink);
+  background-attachment:fixed;
+  color:var(--paper);
+  font-family:'Space Grotesk',system-ui,-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overscroll-behavior-y:contain;
+}
+button{font-family:inherit;cursor:pointer;border:0;color:inherit;}
+a{color:inherit;}
+
+/* --- huvud --- */
+.head{max-width:470px;margin:0 auto 12px;text-align:center;}
+.version{font-family:'Space Mono',monospace;font-size:8px;letter-spacing:.18em;opacity:.45;text-align:left;}
+.wordmark{
+  font-family:'Bungee',sans-serif;font-size:clamp(28px,9vw,40px);line-height:1;margin-top:2px;
+  background:linear-gradient(96deg,var(--paper) 8%,var(--sun) 40%,var(--pink) 72%,var(--cyan));
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 0 rgba(0,0,0,.35));
+}
+.sub{font-size:10px;letter-spacing:.09em;text-transform:uppercase;opacity:.55;margin-top:5px;}
+
+.panel{
+  max-width:470px;margin:0 auto;
+  background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.03));
+  border:1px solid rgba(255,255,255,.16);border-radius:26px;padding:18px 15px 20px;
+  box-shadow:0 20px 50px -24px rgba(0,0,0,.9);
+}
+.lead{font-size:14.5px;line-height:1.55;opacity:.85;margin:0 0 20px;}
+.label{font-size:10px;letter-spacing:.14em;text-transform:uppercase;opacity:.6;margin:18px 0 9px;}
+.label:first-of-type{margin-top:0;}
+
+.row{display:flex;gap:8px;flex-wrap:wrap;}
+.seg{flex:1;min-width:56px;padding:14px 6px;border-radius:16px;font-family:'Bungee',sans-serif;font-size:17px;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);transition:transform .12s,background .2s;}
+.seg.on{background:linear-gradient(170deg,#fff,var(--sun));color:var(--ink);border-color:transparent;box-shadow:0 4px 0 rgba(0,0,0,.35);}
+.seg:active{transform:translateY(2px);}
+
+.names{display:grid;gap:8px;}
+.nameRow{display:flex;align-items:center;gap:10px;}
+.pip{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 3px rgba(255,255,255,.12);}
+.nameRow input{
+  flex:1;min-width:0;padding:12px 13px;border-radius:13px;font-family:inherit;font-size:15px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);color:var(--paper);
+}
+.nameRow input:focus{outline:2px solid var(--sun);outline-offset:1px;}
+
+.toggle{margin-top:9px;width:100%;padding:12px;border-radius:14px;font-size:13px;text-align:left;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);}
+.toggle b{float:right;color:var(--sun);}
+
+.big{
+  width:100%;margin-top:20px;padding:18px;border-radius:20px;font-family:'Bungee',sans-serif;font-size:19px;
+  color:var(--ink);background:linear-gradient(170deg,#fff,var(--cyan));box-shadow:0 5px 0 rgba(0,0,0,.35);
+  transition:transform .1s,box-shadow .1s;}
+.big:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.35);}
+.big[disabled]{opacity:.5;box-shadow:none;}
+.big.pinkish{background:linear-gradient(170deg,#fff,var(--pink));}
+
+.note{margin-top:14px;font-size:11.5px;line-height:1.5;opacity:.55;}
+
+/* --- laddning --- */
+.loadWrap{text-align:center;padding:22px 0 10px;}
+.loadNum{font-family:'Bungee',sans-serif;font-size:52px;color:var(--sun);line-height:1;}
+.loadTxt{font-size:13px;opacity:.7;margin-top:10px;}
+.bar{height:8px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:16px;overflow:hidden;}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--pink));transition:width .3s;}
+
+/* --- status --- */
+.status{display:flex;align-items:center;gap:9px;margin-bottom:12px;}
+.count{font-family:'Bungee',sans-serif;font-size:16px;white-space:nowrap;}
+.count i{font-style:normal;font-size:10px;opacity:.5;}
+.dots{display:flex;gap:4px;flex:1;justify-content:center;flex-wrap:wrap;}
+.dot{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.22);}
+.dot.done{background:var(--cyan);}
+.dot.now{outline:2px solid rgba(255,255,255,.55);outline-offset:2px;}
+
+/* --- omslagsrutnätet (signaturen) --- */
+.cover{position:relative;width:100%;aspect-ratio:1/1;border-radius:20px;overflow:hidden;
+  background:var(--ink3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);}
+.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(.9) blur(1px);transition:filter .5s;}
+.cover.open img{filter:none;}
+.grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);}
+.tile{display:grid;place-items:center;font-size:15px;color:rgba(255,255,255,.32);
+  background:linear-gradient(135deg,var(--ink3),var(--ink2) 55%,#4a1c72);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.07);
+  transition:opacity .45s ease,transform .45s ease;}
+.tile.gone{opacity:0;transform:scale(.55) rotate(12deg);}
+.eq{position:absolute;left:0;right:0;bottom:0;display:flex;gap:3px;align-items:flex-end;justify-content:center;
+  height:34px;padding-bottom:8px;pointer-events:none;opacity:0;transition:opacity .3s;}
+.eq.on{opacity:.9;}
+.eq b{width:4px;border-radius:2px;background:var(--sun);animation:bounce .9s ease-in-out infinite;}
+.eq b:nth-child(2){animation-delay:.15s;background:var(--pink);}
+.eq b:nth-child(3){animation-delay:.3s;background:var(--cyan);}
+.eq b:nth-child(4){animation-delay:.45s;}
+.eq b:nth-child(5){animation-delay:.6s;background:var(--pink);}
+@keyframes bounce{0%,100%{height:5px}50%{height:22px}}
+
+.meter{position:relative;height:22px;margin:9px 0 2px;border-radius:11px;overflow:hidden;background:rgba(255,255,255,.09);}
+.meter i{position:absolute;inset:0;right:auto;background:linear-gradient(90deg,var(--cyan),var(--pink));opacity:.5;transition:width .5s linear;}
+.meter span{position:relative;display:block;text-align:center;line-height:22px;font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.1em;}
+
+.q{font-size:18px;line-height:1.35;font-weight:700;margin:12px 2px 12px;}
+.q em{display:block;font-style:normal;color:var(--sun);margin-top:2px;}
+
+/* --- buzzers --- */
+.buzzers{display:grid;gap:9px;}
+.buzzers.n1{grid-template-columns:1fr;}
+.buzzers.n2{grid-template-columns:1fr 1fr;}
+.buzzers.n3{grid-template-columns:1fr 1fr;}
+.buzzers.n3 .buzz:nth-child(3){grid-column:span 2;}
+.buzzers.n4{grid-template-columns:1fr 1fr;}
+.buzz{
+  padding:22px 8px;border-radius:20px;font-family:'Bungee',sans-serif;font-size:16px;color:var(--ink);
+  box-shadow:0 5px 0 rgba(0,0,0,.4);transition:transform .08s,box-shadow .08s,opacity .2s,filter .2s;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.buzz small{display:block;font-family:'Space Mono',monospace;font-size:10px;opacity:.65;margin-top:3px;}
+.buzz:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.4);}
+.buzz.out{opacity:.28;filter:grayscale(1);box-shadow:none;}
+.table .buzz:nth-child(1),.table .buzz:nth-child(2){transform:rotate(180deg);}
+.table .buzz:nth-child(1):active,.table .buzz:nth-child(2):active{transform:rotate(180deg) translateY(-4px);}
+
+/* --- svarsalternativ --- */
+.who{text-align:center;font-family:'Bungee',sans-serif;font-size:17px;margin:2px 0 10px;}
+.clock{height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin-bottom:12px;}
+.clock i{display:block;height:100%;background:var(--pink);transition:width .25s linear;}
+.opts{display:grid;gap:9px;}
+.opt{width:100%;text-align:left;padding:15px 15px;border-radius:16px;font-size:15px;font-weight:500;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.17);transition:transform .1s,background .2s,opacity .2s;}
+.opt:active{transform:scale(.985);}
+.opt:focus-visible{outline:3px solid var(--sun);outline-offset:2px;}
+.opt.right{background:linear-gradient(100deg,rgba(63,224,224,.32),rgba(63,224,224,.12));border-color:var(--cyan);}
+.opt.wrong{background:rgba(255,62,154,.20);border-color:var(--pink);}
+.opt.dim{opacity:.32;}
+
+/* --- facit --- */
+.reveal{margin-top:14px;padding-top:13px;border-top:1px dashed rgba(255,255,255,.2);}
+.rvTrack b{display:block;font-size:16px;}
+.rvTrack span{font-size:13px;opacity:.65;}
+.rvPts{font-family:'Bungee',sans-serif;font-size:21px;color:var(--sun);margin:8px 0 12px;}
+.rvPts em{font-style:normal;font-size:12px;font-family:'Space Grotesk',sans-serif;color:var(--paper);opacity:.75;margin-left:8px;}
+.links{display:flex;gap:8px;margin-bottom:12px;}
+.links a{flex:1;text-align:center;text-decoration:none;padding:11px 6px;border-radius:12px;font-size:12px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.17);}
+
+/* --- resultat --- */
+.podium{display:grid;gap:8px;margin-bottom:18px;}
+.pod{display:flex;align-items:center;gap:11px;padding:13px 12px;border-radius:16px;
+  background:rgba(255,255,255,.07);border-left:4px solid transparent;}
+.pod .rank{font-family:'Bungee',sans-serif;font-size:18px;width:30px;flex:none;text-align:center;}
+.pod .nm{flex:1;min-width:0;font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pod .pts{font-family:'Bungee',sans-serif;font-size:19px;color:var(--sun);}
+.pod.win{background:linear-gradient(100deg,rgba(255,216,77,.22),rgba(255,255,255,.05));}
+.played{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:6px;}
+.played li{display:flex;align-items:center;gap:10px;padding:7px;border-radius:13px;background:rgba(255,255,255,.06);}
+.played img{width:38px;height:38px;border-radius:8px;object-fit:cover;flex:none;}
+.played div{min-width:0;flex:1;}
+.played b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.played span{font-size:10.5px;opacity:.6;}
+
+.foot{max-width:470px;margin:16px auto 0;text-align:center;font-size:9px;letter-spacing:.1em;
+  text-transform:uppercase;opacity:.35;line-height:1.8;}
+.hidden{display:none !important;}
+@media (prefers-reduced-motion:reduce){*{transition-duration:.01ms !important;animation-duration:.01ms !important;}}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <div class="version">v0.2</div>
+  <div class="wordmark">Musikquiz</div>
+  <div class="sub">Världens bästa spellista 🤪✨ · 76 låtar</div>
+</div>
+
+<main class="panel" id="app"></main>
+
+<div class="foot">
+  Ljudklipp &amp; omslag: Apple Music / Spotify<br>
+  build 2026-07-24 · v0.2
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   1. DATA — 76 låtar ur spellistan 19WTdR3ProXjj8YWaSnFtV
+   [titel, artistrad, primärartist, omslagshash, spotify-id, sökterm?]
+   ============================================================ */
+const RAW = [
+["we can't be friends (wait for your love)","Ariana Grande","Ariana Grande","8b58d20f1b77295730db15b4","51ZQ1vr10ffzbwIjDCwqm4","we cant be friends wait for your love"],
+["Santa Tell Me","Ariana Grande","Ariana Grande","a1db745e63940bc06985dea5","0lizgQ7Qw35od7CYaoMBZb"],
+["Anti-Hero","Taylor Swift","Taylor Swift","bb54dde68cd23e2a268ae0f5","0V3wPSX9ygBnCm8psDIegu"],
+["Blank Space","Taylor Swift","Taylor Swift","52b2a3824413eefe9e33817a","1u8c2t2Cy7UBoG4ArRcF5g"],
+["I Can Do It With a Broken Heart","Taylor Swift","Taylor Swift","5076e4160d018e378f488c33","4q5YezDOIPcoLr8R81x9qy"],
+["Espresso","Sabrina Carpenter","Sabrina Carpenter","fd8d7a8d96871e791cb1f626","2HRqTpkrJO5ggZyyK6NPWz"],
+["BIRDS OF A FEATHER","Billie Eilish","Billie Eilish","71d62ea7ea8a5be92d3c1f62","6dOtVTDdiauQNBQEDOtlAB"],
+["ocean eyes","Billie Eilish","Billie Eilish","2cafcdd985630d72594ecc49","2uIX8YMNjGMD7441kqyyNU"],
+["Shake It Off","Taylor Swift","Taylor Swift","52b2a3824413eefe9e33817a","0cqRj7pUJDkTCEsJkx8snD"],
+["I Knew You Were Trouble.","Taylor Swift","Taylor Swift","1c248e90c3e569f90aef9dec","6FB3v4YcR57y4tXFcdxI1E","I Knew You Were Trouble"],
+["Lush Life","Zara Larsson","Zara Larsson","401bf6103d4b7f5230a21582","1rIKgCH4H52lrvDcz50hS8"],
+["Dangerous Woman","Ariana Grande","Ariana Grande","33342c57a9b2c4e04c97b3f5","3nef5W8jTkXrOKgCu4kmq7"],
+["Love Me Like You Do","Ellie Goulding","Ellie Goulding","2e3c2d709c711d0c0c4af906","1zArTa4SIVhech5bHzzxeh"],
+["Symphony (feat. Zara Larsson)","Clean Bandit, Zara Larsson","Clean Bandit","5c66e925d8fe4c92ebfb49ed","72gv4zhNvRVdQA0eOenCal","Symphony Clean Bandit Zara Larsson"],
+["Sweet but Psycho","Ava Max","Ava Max","ea46ceca00d552337e5b8ac2","7DnAm9FOTWE3cUvso43HhI"],
+["Stateside + Zara Larsson","PinkPantheress, Zara Larsson","PinkPantheress","684ecc5bc1b724d0106ad694","1DwscornXpj8fmOmYVlqZt","Stateside PinkPantheress Zara Larsson"],
+["One Kiss (with Dua Lipa)","Calvin Harris, Dua Lipa","Calvin Harris","8daa8ac6367fc997c1873b9b","76dIZzTdrNO15mGBrU3MHi","One Kiss Calvin Harris Dua Lipa"],
+["Unstoppable","Sia","Sia","b9bea8700ca3c305eb9569a3","2J2Z1SkXYghSajLibnQHOa"],
+["Bara Få Va Mig Själv","Laleh","Laleh","8e5deed9a2a9ae9a5c8766cb","2FnUyLhe7sjXgnZlK9sc0z"],
+["Goliat","Laleh","Laleh","eeb668b40f24b2417943e211","7qA8S7mbV9uPy9rFprdN3C"],
+["Training Season","Dua Lipa","Dua Lipa","2f8790ed72296c2614607575","5b5cPscqVEMChvDqscVw26"],
+["Houdini","Dua Lipa","Dua Lipa","2f8790ed72296c2614607575","6D8y7Bck8h11byRY88Pt2z"],
+["These Walls","Dua Lipa","Dua Lipa","2f8790ed72296c2614607575","7b6sWLSnbZhSIeqNGrJ4py"],
+["LUNCH","Billie Eilish","Billie Eilish","71d62ea7ea8a5be92d3c1f62","629DixmZGHc7ILtEntuiWE"],
+["Die With A Smile","Lady Gaga, Bruno Mars","Lady Gaga","b0860cf0a98e09663c82290c","7so0lgd0zP2Sbgs2d7a1SZ"],
+["APT.","ROSÉ, Bruno Mars","ROSÉ","7be65ce6672ed7e5aac6e966","4wJ5Qq0jBN4ajy7ouZIV1c","APT Rose Bruno Mars"],
+["Tattoo","Loreen","Loreen","2b0ba87db609976eee193bd6","1DmW5Ep6ywYwxc2HMT5BG6"],
+["What Was I Made For?","Billie Eilish","Billie Eilish","ed317ec13d3de9e01fb99c9e","6wf7Yu7cxBSPrRlWeSeK0Q","What Was I Made For Billie Eilish"],
+["My System","FELICIA","FELICIA","4b1a2f16f9054b4a9dd03b06","1XmLPHkuv95o5NUodggzfv"],
+["Ain't Today","Saga Ludvigsson","Saga Ludvigsson","5bbc125c36ab884941a6f4c5","6jUSZ7pXIrPXAUusFXA5Iy"],
+["Dooset Daram","Meira Omar","Meira Omar","5678312319f135c4b3aa2159","1IEgoHovZYbhwpk9LiTK9Z"],
+["Woman","Jacqline","Jacqline","a697d36bca7eb72043dd8fdb","2TFtcHGIGIvMOmyZgDoKR0"],
+["Black Widow","FELICIA","FELICIA","6d3a1c978b9d2ceb7e3b90ac","39AmM0jZSFAo7MBxIYoMN8"],
+["Aesthetic","Tollan Kim","Tollan Kim","9827dffe629530ae78e59f64","5ncErj7HWEU2LfGrtw7Jb0"],
+["Bad Blood","Taylor Swift","Taylor Swift","b7e976d2b35c767f9012cb72","0TvQLMecTE8utzoNmvXRbK"],
+["Stateside","PinkPantheress","PinkPantheress","2a6a5bd7ec690d91a384245d","5UBfLYnkImP1RKMMy4TGs8"],
+["Cheerleader (Felix Jaehn Remix)","OMI, Felix Jaehn","OMI","85ca00029c70d6b5b8372e96","7vFoFDWqTX0mHzLfrF1Cfy","Cheerleader OMI Felix Jaehn remix"],
+["愛♡スクリ～ム！","AiScReam","AiScReam","2590b046b72d6ce5d6703ee7","2BBIUV8wIBbqc7HXObzdgH","AiScReam"],
+["Midnight Sun","Zara Larsson","Zara Larsson","93872dded9b6fe861ac52752","7N1GSHGlLwXY3lN5gv3QLV"],
+["RUDE!","Hearts2Hearts","Hearts2Hearts","d505bec2fbfee5857725d333","2bAQsNqdo62T8akkIvWzGl","RUDE Hearts2Hearts"],
+["Cheap Thrills","Sia","Sia","b9bea8700ca3c305eb9569a3","27SdWb2rFzO6GWiYDBTD9j"],
+["Shower","Becky G","Becky G","f7f5503cfc6a54d31e65b112","3DmW6y7wTEYHJZlLo1r6XJ"],
+["Internet Girl","KATSEYE","KATSEYE","76cf80e10aea7ef055e34ea3","3THVfoVD5kdCxPviVaCPi7"],
+["PINKY UP","KATSEYE","KATSEYE","f995fcdb4d6f1c273a3bc56b","4KmkJjHTNlr1jFY56Lyz4E"],
+["Touch","KATSEYE","KATSEYE","7e76c17cfbc723800452a24f","6aJn7Cst74cj4lNIiPRgav"],
+["Gnarly","KATSEYE","KATSEYE","2ca769bb73374b00d09a1c82","1j15Ar0qGDzIR0v3CQv3JL"],
+["NOT CUTE ANYMORE","ILLIT","ILLIT","0ae37dded1fac2ac93610259","6s9dgMPPeXtZrhWJcCPbTX"],
+["Gabriela","KATSEYE","KATSEYE","f8d4d00ffe09373efb13ce29","1xOqGUkyxGQRdCvGpvWKmL"],
+["Debut","KATSEYE","KATSEYE","ae7a2d2a713dccb83c86b263","58AZXyKRlsMBMcrRjpJpVG"],
+["MONEY","LISA","LISA","d814e7bfbbfd8fcfe4c1a08b","45OX2jjEw1l7lOFJfDP9fv","MONEY LISA BLACKPINK"],
+["Rockstar","LISA","LISA","4a5dbcceaff49f85a1f1e756","6Q1sL6vu1X4ti8BRchalPx","Rockstar LISA"],
+["jellyous","ILLIT","ILLIT","f24755716ee6789fa094112c","0wFU2pYHZi45Ws1VD6aSJX"],
+["Cruel Summer","Taylor Swift","Taylor Swift","e787cffec20aa2a396a61647","1BxfuPKGuaTgP7aM0Bbdwr"],
+["CHANEL","Tyla","Tyla","cf267aa9842a1bbea5f501e9","4VxTzYm00mg82MuoT35Ja7"],
+["Ordinary","Alex Warren","Alex Warren","8d18d73bbfc8985d52865edf","2RkZ5LkEzeHGRsmDqKwmaJ"],
+["traitor","Olivia Rodrigo","Olivia Rodrigo","a91c10fe9472d9bd89802e5a","5CZ40GBx1sQ9agT82CLQCT"],
+["The Fate of Ophelia","Taylor Swift","Taylor Swift","d7812467811a7da6e6a44902","53iuhJlwXhSER5J2IYYv1W"],
+["vampire","Olivia Rodrigo","Olivia Rodrigo","e85259a1cae29a8d91f2093d","1kuGVB7EU95pJObxwvfwKS"],
+["Cupid","FIFTY FIFTY","FIFTY FIFTY","eb535219dc875690e09dd8f9","4TqmTBSWsZXMj3LouLEvXn","Cupid FIFTY FIFTY twin version"],
+["Super Shy","NewJeans","NewJeans","3d98a0ae7c78a3a9babaf8af","5sdQOyqq2IDhvmx2lHOpwd"],
+["That's So True","Gracie Abrams","Gracie Abrams","1dac3694b3289cd903cb3acf","7ne4VBA60CxGM75vw0EYad"],
+["Beautiful Things","Benson Boone","Benson Boone","831949037a1db10b87b005fa","3xkHsmpQCBMytMJNiDf3Ii"],
+["Devils Don't Fly","Natalia Kills","Natalia Kills","00328336402e09b9e2933d01","1OBrEfDbOdV0v0L0iiOu8h"],
+["New Jeans","NewJeans","NewJeans","3d98a0ae7c78a3a9babaf8af","6rdkCkjk6D12xRpdMXy0I2"],
+["It's Me","ILLIT","ILLIT","61eea484e31bca065904f1c6","1D5L58KLBbceOynTP4DQnY"],
+["Magnetic","ILLIT","ILLIT","f037c5fb9de6c78726cb8e2c","1aKvZDoLGkNMxoRYgkckZG"],
+["So Am I","Ava Max","Ava Max","ea46ceca00d552337e5b8ac2","2Xnv3GntqbBH1juvUYSpHG"],
+["Choose Your Fighter","Ava Max","Ava Max","0deb6b83c67f43cbd3e43c55","3SexEc7om0q1awRqi8nCd1"],
+["Kings & Queens","Ava Max","Ava Max","ea46ceca00d552337e5b8ac2","7a53HqqArd4b9NF4XAmlbI","Kings and Queens Ava Max"],
+["ICONIC BY MISTAKE","LE SSERAFIM, ILLIT, KATSEYE","LE SSERAFIM","55886e2f0784a2b7b62b7fe7","6fl4Gu0lJm5hc8FM5JzCZD"],
+["How It's Done","HUNTR/X","HUNTR/X","4dcb6c5df15cf74596ab25a4","3RXUgPNIbUgFxsDWuBQEt6","How Its Done KPop Demon Hunters"],
+["Golden","HUNTR/X","HUNTR/X","4dcb6c5df15cf74596ab25a4","1CPZ5BxNNd0n0nF4Orb9JS","Golden KPop Demon Hunters"],
+["Takedown","HUNTR/X","HUNTR/X","4dcb6c5df15cf74596ab25a4","0MHStU0muAIEMbwdnebYu2","Takedown KPop Demon Hunters"],
+["What It Sounds Like","HUNTR/X","HUNTR/X","4dcb6c5df15cf74596ab25a4","5sBDrrtLGbV64QJnEqfjer","What It Sounds Like KPop Demon Hunters"],
+["hate that i made you love me","Ariana Grande","Ariana Grande","b622d42c30697e1e1414343c","20jbSiX29FDX4oQxBXyUEi"],
+["abcdefu","GAYLE","GAYLE","57bfb98039e11d9fcb2f4760","4fouWK6XVHhzl78KzQ1UjL"]
+];
+
+const TRACKS = RAW.map((r,i)=>({
+  i, title:r[0], artists:r[1], primary:r[2], imgKey:r[3], sid:r[4],
+  term: r[5] || (r[0].replace(/\([^)]*\)/g,"").replace(/[–—-]\s*Radio Edit/i,"").trim() + " " + r[2]),
+  cover:"https://i.scdn.co/image/ab67616d00001e02"+r[3],
+  spotify:"https://open.spotify.com/track/"+r[4]
+}));
+
+/* ============================================================
+   2. SPELREGLER
+   ============================================================ */
+const TILES = 16, TILE_MS = 1100;
+const MAX_P = 100, MIN_P = 20, PER_TILE = 5;
+const ANSWER_MS = 10000;              // betänketid efter buzz
+const COLORS = ["#FF3E9A","#3FE0E0","#FFD84D","#A78BFA"];
+const pointsFor = r => Math.max(MIN_P, MAX_P - r*PER_TILE);
+
+/* ============================================================
+   3. SMÅ HJÄLPARE
+   ============================================================ */
+const $ = s => document.querySelector(s);
+const app = $("#app");
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function shuffle(a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]];}return a;}
+const pick = (a,n) => shuffle(a).slice(0,n);
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
+
+function store(k,v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v);}catch(e){return null;} }
+
+/* ============================================================
+   4. LJUD — iTunes Search API via JSONP
+   Spotifys preview_url är avstängd sedan 2024-11-27, och deras
+   embed visar titel + omslag. Apples söknings-API kräver ingen
+   nyckel och ger en 30 s m4a som vi kan styra själva.
+   ============================================================ */
+let jsonpN = 0;
+function jsonp(url, ms=9000){
+  return new Promise((res,rej)=>{
+    const cb = "__mq"+(++jsonpN);
+    const s = document.createElement("script");
+    let done = false;
+    const clean = ()=>{ try{delete window[cb];}catch(e){window[cb]=undefined;} s.remove(); };
+    const timer = setTimeout(()=>{ if(!done){done=true;clean();rej(new Error("timeout"));} }, ms);
+    window[cb] = d => { done=true; clearTimeout(timer); clean(); res(d); };
+    s.onerror = () => { if(!done){done=true;clearTimeout(timer);clean();rej(new Error("nät"));} };
+    s.src = url + (url.indexOf("?")>=0?"&":"?") + "callback=" + cb;
+    document.head.appendChild(s);
+  });
+}
+
+function bestMatch(results, track){
+  const wantT = norm(track.title.replace(/\([^)]*\)/g,""));
+  const wantA = norm(track.primary);
+  let best = null, bestScore = -1;
+  for(const r of results){
+    if(!r.previewUrl) continue;
+    const t = norm(r.trackName||""), a = norm(r.artistName||"");
+    let s = 0;
+    if(t === wantT) s += 6; else if(t.indexOf(wantT)===0 || wantT.indexOf(t)===0) s += 4;
+    else if(t.indexOf(wantT)>=0 || wantT.indexOf(t)>=0) s += 2;
+    if(a.indexOf(wantA)>=0 || wantA.indexOf(a)>=0) s += 4;
+    if(/live|karaoke|instrumental|tribute|cover|remix|sped|slowed/.test(t) && !/remix/.test(wantT)) s -= 5;
+    if(s > bestScore){ bestScore = s; best = r; }
+  }
+  return bestScore >= 3 ? best : null;
+}
+
+async function resolvePreview(track){
+  const key = "mq2:prev:"+track.sid;
+  const cached = store(key);
+  if(cached !== null && cached !== undefined) return cached || null;
+  try{
+    const url = "https://itunes.apple.com/search?media=music&entity=song&limit=12&country=SE&term="
+              + encodeURIComponent(track.term);
+    const data = await jsonp(url);
+    const hit = bestMatch(data.results||[], track);
+    const prev = hit ? hit.previewUrl : "";
+    store(key, prev);
+    if(hit && hit.trackViewUrl) store("mq2:apple:"+track.sid, hit.trackViewUrl);
+    return prev || null;
+  }catch(e){
+    return null;                       // ingen cache av nätfel
+  }
+}
+
+const audio = new Audio();
+audio.preload = "auto";
+audio.crossOrigin = "anonymous";
+let audioUnlocked = false;
+
+/* ============================================================
+   5. FRÅGEBYGGE
+   ============================================================ */
+const TYPES = ["titelFrånOmslag","artistFrånTitel","artistFrånOmslag","titelFrånArtist"];
+const ARTISTS = Array.from(new Set(TRACKS.map(t=>t.primary)));
+
+function makeQuestion(t, type){
+  let prompt, hint=null, correct, options;
+  if(type==="titelFrånOmslag"){
+    prompt = "Vilken låt är det som spelas?"; correct = t.title;
+    options = [correct, ...pick(TRACKS.filter(o=>o.imgKey!==t.imgKey && o.title!==t.title),3).map(o=>o.title)];
+  } else if(type==="artistFrånOmslag"){
+    prompt = "Vem är det som sjunger?"; correct = t.primary;
+    options = [correct, ...pick(ARTISTS.filter(a=>a!==t.primary),3)];
+  } else if(type==="artistFrånTitel"){
+    prompt = "Vem sjunger"; hint = "\u201D"+t.title+"\u201D?"; correct = t.primary;
+    options = [correct, ...pick(ARTISTS.filter(a=>a!==t.primary && !TRACKS.some(o=>o.title===t.title && o.artists.indexOf(a)>=0)),3)];
+  } else {
+    prompt = "Vilken av låtarna är med"; hint = t.primary+"?"; correct = t.title;
+    options = [correct, ...pick(TRACKS.filter(o=>o.artists.indexOf(t.primary)<0 && o.title!==t.title),3).map(o=>o.title)];
+  }
+  return { track:t, type, prompt, hint, correct, options:shuffle(options),
+           order:shuffle(Array.from({length:TILES},(_,k)=>k)) };
+}
+
+/* ============================================================
+   6. TILLSTÅND
+   ============================================================ */
+const S = {
+  screen:"setup",
+  playerCount:2,
+  names:["Spelare 1","Spelare 2","Spelare 3","Spelare 4"],
+  scores:[0,0,0,0],
+  tableMode:false,
+  roundLen:10,
+  questions:[], qi:0,
+  revealed:0,
+  phase:"idle",          // idle | playing | answering | revealed
+  buzzer:-1,
+  locked:[],
+  lastPoints:0,
+  loadDone:0, loadTotal:0, loadMsg:"",
+  audioFail:false
+};
+let tileTimer=null, clockTimer=null, clockLeft=0;
+
+function clearTimers(){ clearTimeout(tileTimer); clearInterval(clockTimer); tileTimer=clockTimer=null; }
+function stopAudio(){ try{ audio.pause(); }catch(e){} }
+
+/* ============================================================
+   7. VYER
+   ============================================================ */
+function render(){
+  if(S.screen==="setup")   return viewSetup();
+  if(S.screen==="loading") return viewLoading();
+  if(S.screen==="play")    return viewPlay();
+  if(S.screen==="result")  return viewResult();
+}
+
+/* ---- 7a. Inställningar ---- */
+function viewSetup(){
+  const best = store("mq2:best");
+  app.innerHTML = `
+    <p class="lead">Låten spelas medan omslaget avslöjas ruta för ruta.
+    Först på buzzern får svara — men fel svar låser ut dig ur frågan.</p>
+
+    <div class="label">Antal spelare</div>
+    <div class="row" id="pc">
+      ${[1,2,3,4].map(n=>`<button class="seg ${S.playerCount===n?"on":""}" data-n="${n}">${n}</button>`).join("")}
+    </div>
+
+    <div class="label">Namn</div>
+    <div class="names" id="nm">
+      ${Array.from({length:S.playerCount},(_,i)=>`
+        <div class="nameRow">
+          <span class="pip" style="background:${COLORS[i]}"></span>
+          <input type="text" maxlength="14" data-i="${i}" value="${esc(S.names[i])}" placeholder="Spelare ${i+1}">
+        </div>`).join("")}
+    </div>
+
+    <div class="label">Antal frågor</div>
+    <div class="row" id="rl">
+      ${[5,10,15,20].map(n=>`<button class="seg ${S.roundLen===n?"on":""}" data-n="${n}">${n}</button>`).join("")}
+    </div>
+
+    <button class="toggle" id="tbl">Bordsläge — vänd spelare 1 och 2 <b>${S.tableMode?"PÅ":"AV"}</b></button>
+
+    <button class="big" id="go">Starta quizet</button>
+    ${best?`<div class="note">Bästa enskilda resultat hittills: ${esc(best)} p</div>`:""}
+    <div class="note">Ljudklippen hämtas från Apple Music när quizet startar.
+    Det kräver att sidan ligger på en riktig adress (t.ex. GitHub Pages) — öppnad som lokal fil blir det tyst.</div>
+  `;
+  $("#pc").onclick = e => { const b=e.target.closest("[data-n]"); if(!b) return;
+    saveNames(); S.playerCount = +b.dataset.n; render(); };
+  $("#rl").onclick = e => { const b=e.target.closest("[data-n]"); if(!b) return;
+    saveNames(); S.roundLen = +b.dataset.n; render(); };
+  $("#tbl").onclick = () => { saveNames(); S.tableMode = !S.tableMode; render(); };
+  $("#go").onclick = () => { saveNames(); unlockAudio(); startLoading(); };
+}
+function saveNames(){
+  document.querySelectorAll("#nm input").forEach(inp=>{
+    const v = inp.value.trim();
+    S.names[+inp.dataset.i] = v || ("Spelare "+(+inp.dataset.i+1));
+  });
+}
+
+/* iOS vill ha ett användartryck innan ljud får spelas alls */
+function unlockAudio(){
+  if(audioUnlocked) return;
+  try{
+    audio.src = "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tAwAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7v///////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAYbCHmL/AAAAAAAAAAAAAAAAAAAA//sQxAADwAABpAAAACAAADSAAAAETEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//sQxCUDwAABpAAAACAAADSAAAAEVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
+    const p = audio.play();
+    if(p && p.then) p.then(()=>{ audio.pause(); }).catch(()=>{});
+    audioUnlocked = true;
+  }catch(e){}
+}
+
+/* ---- 7b. Laddning av ljudklipp ---- */
+async function startLoading(){
+  S.screen="loading"; S.loadDone=0; S.loadTotal=S.roundLen; S.loadMsg="Letar upp låtarna…";
+  S.questions=[]; S.scores=[0,0,0,0]; S.qi=0; S.audioFail=false;
+  render();
+
+  const candidates = shuffle(TRACKS);
+  const typePool = shuffle(Array.from({length:S.roundLen},(_,k)=>TYPES[k%TYPES.length]));
+  const chosen = [];
+  let ci = 0, misses = 0;
+
+  while(chosen.length < S.roundLen && ci < candidates.length){
+    const t = candidates[ci++];
+    const prev = await resolvePreview(t);
+    if(prev){
+      const q = makeQuestion(t, typePool[chosen.length]);
+      q.preview = prev;
+      q.apple = store("mq2:apple:"+t.sid) || null;
+      chosen.push(q);
+      S.loadDone = chosen.length;
+      render();
+    } else {
+      misses++;
+      if(misses >= 12 && chosen.length === 0){    // inget svar alls -> ge upp på ljud
+        S.audioFail = true; break;
+      }
+    }
+  }
+
+  if(S.audioFail || chosen.length === 0){
+    S.audioFail = true;
+    // Kör vidare helt utan ljud hellre än att stanna
+    const fallback = pick(TRACKS, S.roundLen).map((t,k)=>{
+      const q = makeQuestion(t, typePool[k]); q.preview=null; q.apple=null; return q;
+    });
+    S.questions = fallback;
+  } else {
+    S.questions = chosen;
+  }
+  S.screen="play"; S.qi=0; startQuestion();
+}
+
+function viewLoading(){
+  const pct = S.loadTotal ? Math.round(S.loadDone/S.loadTotal*100) : 0;
+  app.innerHTML = `
+    <div class="loadWrap">
+      <div class="loadNum">${S.loadDone}<span style="font-size:22px;opacity:.5">/${S.loadTotal}</span></div>
+      <div class="loadTxt">${esc(S.loadMsg)}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+    </div>`;
+}
+
+/* ---- 7c. Spelvyn ---- */
+function startQuestion(){
+  clearTimers(); stopAudio();
+  S.revealed = 0; S.phase = "idle"; S.buzzer = -1; S.locked = []; S.lastPoints = 0;
+  const q = S.questions[S.qi];
+  if(q.preview){ audio.src = q.preview; audio.currentTime = 0; }
+  render();
+}
+
+function beginPlayback(){
+  const q = S.questions[S.qi];
+  S.phase = "playing";
+  if(q.preview){
+    try{ audio.currentTime = 0; const p = audio.play(); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
+  }
+  tickTile();
+  render();
+}
+
+function tickTile(){
+  clearTimeout(tileTimer);
+  tileTimer = setTimeout(()=>{
+    if(S.phase !== "playing") return;
+    S.revealed++;
+    if(S.revealed >= TILES){ endQuestion(null); return; }
+    render(); tickTile();
+  }, TILE_MS);
+}
+
+function onBuzz(i){
+  if(S.phase !== "playing" || S.locked.indexOf(i) >= 0) return;
+  clearTimeout(tileTimer); stopAudio();
+  S.buzzer = i; S.phase = "answering";
+  clockLeft = ANSWER_MS;
+  clearInterval(clockTimer);
+  clockTimer = setInterval(()=>{
+    clockLeft -= 250;
+    if(clockLeft <= 0){ onAnswer(null); return; }
+    const el = $("#clockFill"); if(el) el.style.width = (clockLeft/ANSWER_MS*100)+"%";
+  }, 250);
+  render();
+}
+
+function onAnswer(opt){
+  clearInterval(clockTimer); clockTimer = null;
+  const q = S.questions[S.qi];
+  const right = opt !== null && opt === q.correct;
+  if(right){
+    const p = pointsFor(S.revealed);
+    S.scores[S.buzzer] += p;
+    S.lastPoints = p;
+    endQuestion(S.buzzer);
+  } else {
+    S.locked.push(S.buzzer);
+    S.buzzer = -1;
+    if(S.locked.length >= S.playerCount){ endQuestion(null); return; }
+    S.phase = "playing";
+    const qq = S.questions[S.qi];
+    if(qq.preview){ try{ const p=audio.play(); if(p&&p.catch)p.catch(()=>{}); }catch(e){} }
+    tickTile(); render();
+  }
+}
+
+function endQuestion(winner){
+  clearTimers(); stopAudio();
+  S.phase = "revealed"; S.winner = winner;
+  render();
+}
+
+function nextQuestion(){
+  if(S.qi + 1 >= S.questions.length){
+    const top = Math.max.apply(null, S.scores.slice(0,S.playerCount));
+    const prev = parseInt(store("mq2:best")||"0",10);
+    if(top > prev) store("mq2:best", String(top));
+    S.screen = "result"; clearTimers(); stopAudio(); render(); return;
+  }
+  S.qi++; startQuestion();
+}
+
+function viewPlay(){
+  const q = S.questions[S.qi];
+  const open = S.phase === "revealed";
+  const shown = new Set(q.order.slice(0, S.revealed));
+  const tiles = Array.from({length:TILES},(_,k)=>
+    `<div class="tile ${open||shown.has(k)?"gone":""}"><span>♪</span></div>`).join("");
+
+  let body = "";
+
+  /* --- läge: väntar på start --- */
+  if(S.phase === "idle"){
+    body = `<button class="big pinkish" id="playBtn">▶ Spela låten</button>
+            ${q.preview ? "" : `<div class="note">Inget ljudklipp hittades för den här låten — kör på bara omslaget.</div>`}`;
+  }
+
+  /* --- läge: musiken rullar, buzzers aktiva --- */
+  if(S.phase === "playing"){
+    body = `<div class="buzzers n${S.playerCount} ${S.tableMode?"table":""}" id="bz">
+      ${Array.from({length:S.playerCount},(_,i)=>`
+        <button class="buzz ${S.locked.indexOf(i)>=0?"out":""}" data-i="${i}"
+          style="background:linear-gradient(170deg,#fff,${COLORS[i]})">
+          ${esc(S.names[i])}<small>${S.scores[i]} p</small>
+        </button>`).join("")}
+    </div>`;
+  }
+
+  /* --- läge: någon har tryckt och ska svara --- */
+  if(S.phase === "answering"){
+    body = `
+      <div class="who" style="color:${COLORS[S.buzzer]}">${esc(S.names[S.buzzer])} svarar!</div>
+      <div class="clock"><i id="clockFill" style="width:100%"></i></div>
+      <div class="opts" id="opts">
+        ${q.options.map(o=>`<button class="opt" data-o="${esc(o)}">${esc(o)}</button>`).join("")}
+      </div>`;
+  }
+
+  /* --- läge: facit --- */
+  if(S.phase === "revealed"){
+    const apple = q.apple;
+    body = `
+      <div class="opts">
+        ${q.options.map(o=>`<button class="opt ${o===q.correct?"right":"dim"}" disabled>${esc(o)}</button>`).join("")}
+      </div>
+      <div class="reveal">
+        <div class="rvTrack"><b>${esc(q.track.title)}</b><span>${esc(q.track.artists)}</span></div>
+        <div class="rvPts">
+          ${S.winner!==null && S.winner!==undefined && S.winner>=0
+            ? `+${S.lastPoints} p<em>till ${esc(S.names[S.winner])}</em>`
+            : `Ingen fick den<em>0 p</em>`}
+        </div>
+        <div class="links">
+          <a href="${q.track.spotify}" target="_blank" rel="noreferrer">Spotify ↗</a>
+          ${apple?`<a href="${esc(apple)}" target="_blank" rel="noreferrer">Apple Music ↗</a>`:""}
+        </div>
+        <button class="big" id="nextBtn">${S.qi+1>=S.questions.length?"Se resultatet":"Nästa fråga"}</button>
+      </div>`;
+  }
+
+  app.innerHTML = `
+    <div class="status">
+      <span class="count">${S.qi+1}<i>/${S.questions.length}</i></span>
+      <div class="dots">${S.questions.map((_,k)=>`<span class="dot ${k<S.qi?"done":""} ${k===S.qi?"now":""}"></span>`).join("")}</div>
+    </div>
+
+    <div class="cover ${open?"open":""}">
+      <img src="${q.track.cover}" alt="" draggable="false" onerror="this.style.display='none'">
+      <div class="grid">${tiles}</div>
+      <div class="eq ${S.phase==="playing"?"on":""}"><b></b><b></b><b></b><b></b><b></b></div>
+    </div>
+
+    <div class="meter">
+      <i style="width:${S.revealed/TILES*100}%"></i>
+      <span>${S.phase==="revealed" ? "\u00A0" : pointsFor(S.revealed)+" p kvar"}</span>
+    </div>
+
+    <h2 class="q">${esc(q.prompt)}${q.hint?`<em>${esc(q.hint)}</em>`:""}</h2>
+    ${body}
+  `;
+
+  if($("#playBtn")) $("#playBtn").onclick = ()=>{ unlockAudio(); beginPlayback(); };
+  if($("#bz")) $("#bz").onclick = e => { const b=e.target.closest("[data-i]"); if(b) onBuzz(+b.dataset.i); };
+  if($("#opts")) $("#opts").onclick = e => { const b=e.target.closest("[data-o]"); if(b) onAnswer(b.dataset.o); };
+  if($("#nextBtn")) $("#nextBtn").onclick = nextQuestion;
+}
+
+/* ---- 7d. Resultat ---- */
+function viewResult(){
+  const rows = Array.from({length:S.playerCount},(_,i)=>({i, n:S.names[i], s:S.scores[i]}))
+                    .sort((a,b)=>b.s-a.s);
+  const medal = ["🥇","🥈","🥉","4"];
+  app.innerHTML = `
+    <div class="podium">
+      ${rows.map((r,k)=>`
+        <div class="pod ${k===0?"win":""}" style="border-left-color:${COLORS[r.i]}">
+          <span class="rank">${medal[k]}</span>
+          <span class="nm">${esc(r.n)}</span>
+          <span class="pts">${r.s}</span>
+        </div>`).join("")}
+    </div>
+
+    <div class="label">Låtarna som spelades</div>
+    <ul class="played">
+      ${S.questions.map(q=>`
+        <li><img src="${q.track.cover}" alt="" onerror="this.style.visibility='hidden'">
+          <div><b>${esc(q.track.title)}</b><span>${esc(q.track.artists)}</span></div></li>`).join("")}
+    </ul>
+
+    <button class="big" id="again">Spela igen</button>
+    <button class="toggle" id="menu" style="margin-top:10px;text-align:center">Tillbaka till inställningarna</button>
+  `;
+  $("#again").onclick = ()=>{ unlockAudio(); startLoading(); };
+  $("#menu").onclick  = ()=>{ S.screen="setup"; render(); };
+}
+
+/* ============================================================
+   8. START
+   ============================================================ */
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden){ stopAudio(); clearTimers(); } });
+render();
+</script>
+</body>
+</html>
